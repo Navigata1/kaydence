@@ -1,0 +1,105 @@
+ADR-0024 / PR #58 verification — macOS arm64 (Apple Silicon)
+=============================================================
+Status: PART A (main baselines) COMPLETE · PART B (#58 A/B) PENDING the relayed #58 head.
+Handoff: Navigata1/kaydence handoff/mac-windows-adr-verification
+         docs/handoffs/2026-09-27-mac-windows-adr-verification.md (T1, T2, T4)
+Author: Claude (Mac session), for the operator. Evidence only; no ADR status change.
+
+Host
+----
+macOS 26.6.2 (25G83) · Apple M5 Pro · 48 GB RAM · Xcode 26.6
+rustc 1.95.0 (59807616e 2026-04-14) · cmake 4.3.2 · node v26.8.2 · pnpm 11.10.0
+GGML_NATIVE=OFF on every build. Release profile. One shared CARGO_TARGET_DIR.
+One measurement at a time; no other cargo/bench process ran during measurement.
+Host load average during runs: 4.8–7.6 (other desktop work on this machine) — timings are
+single-run wall clock, not a quiet-machine benchmark.
+
+SHAs
+----
+main  f5f4eb6e3da6d9345f77130c225f9f192403b1d0  (tested)
+#58   pending relay (GitHub head at time of Part A: acddbdd2182c4769c7cf39ccec605543d82422a1 — NOT tested; operator said test only the relayed head)
+
+Inputs (all verified)
+---------------------
+Model  ggml-base.en-q5_1.bin  59,721,011 B  sha256 4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f  (match)
+Model  ggml-large-v3-turbo-q5_0.bin  574,041,195 B  sha256 394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2
+       (downloaded 2026-09-27 from huggingface.co/ggerganov/whisper.cpp; matches the HF X-Linked-ETag and X-Linked-Size.
+        The model registry still says TODO for this model — this is the value to pin.)
+jfk.wav 352,078 B sha256 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e (match)
+Clips cut with the handoff's cut-wav.mjs:
+  c1 d7d4e74b8a333ed02186008bc109a1b1a19d16da668bd56e785d80d69a16a72f (handoff prefix d7d4e74b8a333ed0 — match)
+  c2 5b0bcef3052a0b45123507dfb3eeb308c871121d3c20f388169b2c4d5c6e7fe0 (5b0bcef3052a0b45 — match)
+  c3 98313ce1ead6d45d374cd56cf31a413c651e44cd5b8331cfd740af7b34c83031 (98313ce1ead6d45d — match)
+  c4 2a5acd8f08c7e5b220ff170d29be7449206b6d51497b4d2ba893b2a4d7878ae5 (2a5acd8f08c7e5b2 — match)
+Synthetic corpus (say -v Samantha → ffmpeg 16 kHz mono PCM16), regenerated today:
+  s-hello-there                597de1ef017447dc0f2d243493bd390eaa1cda6b5dd5fabd98121f663265b259
+  s-send-the-report            1ce2eb9f0ea8456b0db19cb5ae50b8272239126c0787d9c7400c7b546d535b5b
+  s-the-quick-brown-fox-jump   312ba074561f9ad83278906bde4e79364c6cb4f2cf93b025f5edf1da5c94cda4
+  s-open-the-pull-request-an   862dce628004f3395a67d27eec27879b851168b358606db14b20326274644bde
+  Note: same byte sizes as the July corpus_0..3.wav but different bytes (the voice rendering changed since July).
+  These files are the ones to copy to Windows for the ARM64 lane.
+
+Commands
+--------
+T1 (per clip; from apps/desktop/src-tauri):
+  Metal: KAYDENCE_WHISPER_MODEL=$MODEL KAYDENCE_WHISPER_CLIP=$CLIP GGML_NATIVE=OFF \
+         cargo test --release --features asr-whisper-metal --test asr_golden -- --nocapture
+  CPU:   same with --features asr-whisper and KAYDENCE_WHISPER_LANE=cpu
+T2 (from repo root, after cargo build --release --features <feature> --bin reference-bench):
+  KAYDENCE_REFERENCE_BIN=<target>/release/reference-bench KAYDENCE_WHISPER_MODEL=$MODEL KAYDENCE_WHISPER_CLIP=c2.wav \
+  KAYDENCE_WHISPER_MODEL_ID=whisper-base-en-q5_1 KAYDENCE_WHISPER_SHA256=4baf70dd…fdd2f \
+  KAYDENCE_WHISPER_LANE=<gpu|cpu> node scripts/bench-reference.mjs
+T4: T1 Metal command with KAYDENCE_WHISPER_MODEL=ggml-large-v3-turbo-q5_0.bin
+
+T1 — main f5f4eb6, base.en q5_1 (transcribe_ms is warm inference; the first Metal run pays a one-time 5.6 s shader warmup)
+-------------------------------------------------------------------------------------------------------------------------
+Lane        Clip                        ms    Text
+Metal/GPU   c1 11.0 s                   413   And so my fellow Americans asked not what your country can do for you, ask what you can do for your country.
+Metal/GPU   c2 4.9 s                     66   Ask not what your country can do for you.
+Metal/GPU   c3 1.48 s                    64   Ask not!
+Metal/GPU   c4 2.88 s                    61   And so my fellow Americans.
+Metal/GPU   s-hello-there                56   Hello there.
+Metal/GPU   s-send-the-report            57   Send the report.
+Metal/GPU   s-the-quick-brown-fox-jump   65   The quick brown fox jumps over the lazy dog.
+Metal/GPU   s-open-the-pull-request-an   64   Open the pull request and merge it.
+CPU         c1 11.0 s                   228   And so my fellow Americans asked not what your country can do for you, ask what you can do for your country.
+CPU         c2 4.9 s                    208   Ask not what your country can do for you.
+CPU         c3 1.48 s                   211   Ask NOT!
+CPU         c4 2.88 s                   213   And so my fellow Americans.
+CPU         s-hello-there               201   Hello there.
+CPU         s-send-the-report           201   Send the report.
+CPU         s-the-quick-brown-fox-jump  209   The quick brown fox jumps over the lazy dog.
+CPU         s-open-the-pull-request-an  206   Open the pull request and merge it.
+All 16 runs: test passed (rc=0), lane as requested (LocalGpu / LocalCpu), no empty output, no repetition.
+c1 "asked not" on both lanes = the known base.en edge case the handoff names; not a regression.
+
+T2 — main f5f4eb6, reference bench, c2 (4.9 s), 10 samples
+----------------------------------------------------------
+Lane        p50 ms  p95 ms  idle RAM MB  idle CPU %  status  events
+local_gpu   101     112     164.1        0           pass    audio_persisted, partial, raw_final, partial, raw_final
+local_cpu   404     409     110.6        0           pass    audio_persisted, partial, raw_final, partial, raw_final
+Budget: p95 ≤ 1,200 ms, idle RAM ≤ 250 MB, idle CPU ≤ 1 %. Both lanes pass on main.
+Note: main emits two raw_final events for c2 (the VAD splits the clip at its pause → two engine passes). #58 is
+expected to make this one pass.
+Note vs July: the July macOS Metal footprint overran the RAM budget; on this host and head the Metal lane idles at
+164.1 MB (within 250). Different hardware (M5 Pro) and a later main — recorded, not re-litigated.
+
+T4 baseline — main f5f4eb6, large-v3-turbo q5_0, Metal
+------------------------------------------------------
+Clip                        ms    Text
+c1                          676   And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.
+c2                          541   Ask not what your country can do for you
+c3                          533   Ask not
+c4                          536   And so, my fellow Americans,
+s-hello-there               529   Hello there.
+s-send-the-report           530   Send the report.
+s-the-quick-brown-fox-jump  543   The quick brown fox jumps over the lazy dog.
+s-open-the-pull-request-an  536   Open the pull request and merge it
+No repetition on any clip; no empty output. large-v3-turbo reads c1 "ask not" correctly (base.en says "asked").
+
+Verdicts (Part A)
+-----------------
+T1 main baselines: VERIFIED (16/16 runs recorded; passes on both lanes).
+T2 main baselines: VERIFIED (both lanes pass budget).
+T4 main baseline: VERIFIED (no loops) — the #58 comparison is Part B.
+ADR-0024 A/B verdict: PENDING (Part B, relayed #58 head).

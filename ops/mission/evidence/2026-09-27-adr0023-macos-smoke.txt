@@ -1,0 +1,40 @@
+ADR-0023 / PR #57 verification — macOS arm64 smoke
+===================================================
+Status: T5 COMPLETE (Part A). T6 live hotkey and T7 password refusal PENDING (Part C, operator at the Mac).
+Handoff: Navigata1/kaydence handoff/mac-windows-adr-verification
+         docs/handoffs/2026-09-27-mac-windows-adr-verification.md (T5, T6, T7)
+Author: Claude (Mac session), for the operator. Evidence only; no ADR status change.
+
+Host: macOS 26.6.2 (25G83) · Apple M5 Pro · 48 GB · Xcode 26.6 · rustc 1.95.0 · node v26.8.2 · pnpm 11.10.0
+Tauri CLI: npx --yes @tauri-apps/cli@2.11.5 (the version CI uses); cargo-tauri was not needed.
+
+SHAs
+----
+#57   9cac9aacde347e1954495dce76585ed2506e619d  (tested; frozen per operator)
+main  f5f4eb6e3da6d9345f77130c225f9f192403b1d0  (comparison)
+
+T5 — bundle contents
+--------------------
+Command (in each worktree): pnpm install --frozen-lockfile
+  then in apps/desktop: npx --yes @tauri-apps/cli@2.11.5 build --features asr-whisper-metal --bundles app
+  (app bundle only; the DMG adds nothing to the contents question)
+
+#57 9cac9aa  Kaydence.app/Contents/MacOS/:
+  kaydence       11,049,248 B
+  kaydence-ctl      319,792 B
+  → exactly the two expected binaries; no *-selftest, no reference-bench.
+  $ Kaydence.app/Contents/MacOS/kaydence-ctl record status
+    stdout: the record control command is only available on Linux
+    exit:   69 (EX_UNAVAILABLE — non-zero "unsupported"), no crash.
+
+main f5f4eb6  Kaydence.app/Contents/MacOS/:
+  kaydence       11,032,720 B
+  vad-selftest      302,592 B   ← the stray developer binary #57 removes
+  (no kaydence-ctl on main, as expected)
+
+Verdict T5: VERIFIED — #57 ships only kaydence + kaydence-ctl on macOS; main ships a stray vad-selftest.
+Follow-up (as the handoff notes): kaydence-ctl is inert on macOS/Windows; consider not shipping it there.
+
+T6 live hotkey dictation: PENDING (Part C; on test/integrate-56-57 if relayed, else #57 9cac9aa). Uses the normal
+  macOS default hotkey (Right-Alt is a Windows-only defect).
+T7 password-field refusal: PENDING (Part C).
