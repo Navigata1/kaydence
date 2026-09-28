@@ -1,6 +1,6 @@
 ADR-0024 / PR #58 verification — macOS arm64 (Apple Silicon)
 =============================================================
-Status: PART A (main baselines) COMPLETE · PART B (#58 A/B) PENDING the relayed #58 head.
+Status: PART A (main baselines) and PART B (#58 bce00f4 A/B) COMPLETE. Live smoke T3 in Part C.
 Handoff: Navigata1/kaydence handoff/mac-windows-adr-verification
          docs/handoffs/2026-09-27-mac-windows-adr-verification.md (T1, T2, T4)
 Author: Claude (Mac session), for the operator. Evidence only; no ADR status change.
@@ -17,7 +17,15 @@ single-run wall clock, not a quiet-machine benchmark.
 SHAs
 ----
 main  f5f4eb6e3da6d9345f77130c225f9f192403b1d0  (tested)
-#58   pending relay (GitHub head at time of Part A: acddbdd2182c4769c7cf39ccec605543d82422a1 — NOT tested; operator said test only the relayed head)
+#58   bce00f499e1d201f9d7b0c4d1dfc2f3eb34de495  (tested; operator-relayed head; confirmed equal to the GitHub PR head, CI 4/4 green)
+      (acddbdd, the earlier head, was NOT tested)
+
+Build provenance (operator question from the Windows finding)
+-------------------------------------------------------------
+Cargo profile: release ("Finished `release` profile [optimized]") for every T1/T2/T4 binary.
+whisper.cpp (whisper-rs-sys, CMake): CMAKE_BUILD_TYPE=Release, CMAKE_C/CXX_FLAGS_RELEASE=-O3 -DNDEBUG,
+GGML_NATIVE=OFF. compile_commands.json: Metal variant 32/32 commands carry -O3, CPU variant 25/25; none -O0/-O1.
+GGML_METAL=ON in the Metal variant, OFF in the CPU variant. (So this Mac does not share the Windows no-optimisation defect.)
 
 Inputs (all verified)
 ---------------------
@@ -97,9 +105,82 @@ s-the-quick-brown-fox-jump  543   The quick brown fox jumps over the lazy dog.
 s-open-the-pull-request-an  536   Open the pull request and merge it
 No repetition on any clip; no empty output. large-v3-turbo reads c1 "ask not" correctly (base.en says "asked").
 
-Verdicts (Part A)
------------------
-T1 main baselines: VERIFIED (16/16 runs recorded; passes on both lanes).
-T2 main baselines: VERIFIED (both lanes pass budget).
-T4 main baseline: VERIFIED (no loops) — the #58 comparison is Part B.
-ADR-0024 A/B verdict: PENDING (Part B, relayed #58 head).
+T1 — #58 bce00f4 vs main f5f4eb6, base.en q5_1 (single runs; main from Part A)
+------------------------------------------------------------------------------
+Lane   Clip                        main ms  #58 ms  main text → #58 text (only differences shown)            words same  fallback fired
+Metal  c1 11.0 s                   413*       64    identical ("asked not" on both — known base.en edge)       yes         no
+Metal  c2 4.9 s                     66      162**   identical                                                 yes         no
+Metal  c3 1.48 s                    64       27    "Ask not!" → "ask not"                                     yes (punct) no
+Metal  c4 2.88 s                    61       32    identical                                                 yes         no
+Metal  s-hello-there                56       34    identical                                                 yes         no
+Metal  s-send-the-report            57       34    identical                                                 yes         no
+Metal  s-the-quick-brown-fox-jump   65       38    identical                                                 yes         no
+Metal  s-open-the-pull-request-an   64       35    identical                                                 yes         no
+CPU    c1 11.0 s                   228       99    identical                                                 yes         no
+CPU    c2 4.9 s                    208       76    identical                                                 yes         no
+CPU    c3 1.48 s                   211       65    "Ask NOT!" → "ask not"                                     yes (case/punct) no
+CPU    c4 2.88 s                   213       70    identical                                                 yes         no
+CPU    s-hello-there               201       66    identical                                                 yes         no
+CPU    s-send-the-report           201       66    identical                                                 yes         no
+CPU    s-the-quick-brown-fox-jump  209       74    "…lazy dog." → "…lazy dog" (final period dropped)          yes (punct) no
+CPU    s-open-the-pull-request-an  206       73    identical                                                 yes         no
+ * first Metal run after a cold 5.6 s shader warmup.
+ ** single outlier. Re-checked with 3 alternating A/B runs per clip on Metal (T1-metal-recheck):
+      c1  main 85 / 86 / 85 ms   #58 58 / 58 / 59 ms   identical text, fallback 0/6
+      c2  main 67 / 67 / 67 ms   #58 43 / 39 / 38 ms   identical text, fallback 0/6
+    → #58 is faster than main on both clips; the 162 ms reading did not reproduce.
+Normalised words (lowercase, punctuation stripped): identical to main on all 16 lane×clip pairs. No repetition,
+no output over 1.5× the reference word count, no empty output. The "looked degenerate … re-running with the full
+window" line appeared in 0 of 22 #58 T1 runs.
+
+T2 — reference bench A/B, c2 (4.9 s), 10 samples per run, alternating main/#58, load average (1/5/15 min) per run
+----------------------------------------------------------------------------------------------------------------
+Lane   Run  Build  p50  p95  idle RAM MB  idle CPU %  engine passes  load
+Metal  1    main   100  114  162.6        0.32        2              5.48 5.34 4.67
+Metal  1    #58     30   44  166.6        0           1              5.47 5.34 4.68
+Metal  2    main   100  116  152.9        0           2              5.31 5.31 4.68
+Metal  2    #58     30   48  167.4        0           1              5.13 5.28 4.67
+Metal  3    main   101  114  152.7        0           2              4.95 5.23 4.66
+Metal  3    #58     30   48  166.5        0           1              5.20 5.27 4.68
+CPU    1    main   402  418  111.5        0           2              5.10 5.25 4.68
+CPU    1    #58     73   80  150.9        0           1              4.32 5.08 4.62
+CPU    2    main   402  411  109.2        0           2              4.38 5.08 4.62
+CPU    2    #58     74   78  151.0        0           1              4.17 5.01 4.60
+CPU    3    main   401  407  109.9        0           2              4.37 5.02 4.61
+CPU    3    #58     74   77  151.7        0           1              4.80 5.09 4.64
+All 12 runs status=pass. #58 is faster than main in every paired run (Metal p95 44–48 vs 114–116 ms;
+CPU p95 77–80 vs 407–418 ms). #58 makes one engine pass per dictation (one raw_final) where main makes two.
+Fallback line in T2 output: 0 of 12.
+
+Idle RAM, main → #58 (budget 250 MB)
+------------------------------------
+Metal: 152.7–162.6 → 166.5–167.4 MB (+~5–14 MB)   CPU: 109.2–111.5 → 150.9–151.7 MB (+~41 MB, same rise Linux saw:
+the decoding state stays resident). Both lanes stay within 250 MB on both builds.
+July comparison: the July macOS packaged Metal footprint overran the RAM budget; on this host (M5 Pro) and head,
+reference-bench Metal idles at 153–167 MB on main and #58. Note the correction in the handoff ("the Mac's Metal lane
+was already over budget on main") does not reproduce here — different hardware and a later main; the July number
+was a packaged-app footprint, this is the reference-bench idle sample.
+
+T4 — large-v3-turbo q5_0, Metal, #58 bce00f4 vs main f5f4eb6
+------------------------------------------------------------
+Clip                        main ms  #58 ms  text (main → #58)                                          loop  fallback fired
+c1                          676      254     identical ("ask not" correct on both)                      no    no
+c2                          541      253     "…do for you" → "…do for you." (period added)             no    no
+c3                          533      187     identical "Ask not"                                        no    no
+c4                          536      195     "And so, my fellow Americans," → "And so my fellow Americans" (commas only) no no
+s-hello-there               529      189     identical                                                  no    no
+s-send-the-report           530      194     identical                                                  no    no
+s-the-quick-brown-fox-jump  543      205     identical                                                  no    no
+s-open-the-pull-request-an  536      196     "…merge it" → "…merge it." (period added)                  no    no
+No repeated phrases on either build; words identical on all 8 clips; #58 faster on every clip.
+The safeguard fallback did NOT fire on any clip (0/8). Consequence for the record: on this Mac the fallback path was
+not exercised by real speech, because no pass looked degenerate. Its logic is covered by the unit tests in
+engine/whisper.rs; it was not needed here, which is the desired outcome, but it is not a live proof of the fallback.
+
+Verdicts
+--------
+T1: VERIFIED — no word regressions on Metal or CPU (16/16), no loops, no empty output, #58 faster (outlier re-checked).
+T2: VERIFIED — #58 p95 ≤ 1,200 ms and faster than main in all 6 paired runs on both lanes.
+T4: VERIFIED — no loops with large-v3-turbo on Metal, words identical to main, #58 faster; fallback not triggered.
+Idle RAM: VERIFIED within budget on both lanes (+~41 MB on CPU, as on Linux).
+T3 (live smoke on #58): PENDING — Part C.

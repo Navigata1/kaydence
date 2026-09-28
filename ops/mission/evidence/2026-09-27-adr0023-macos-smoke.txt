@@ -32,6 +32,12 @@ main f5f4eb6  Kaydence.app/Contents/MacOS/:
   vad-selftest      302,592 B   ← the stray developer binary #57 removes
   (no kaydence-ctl on main, as expected)
 
+Integration build test/integrate-56-57 d286c72243153c17bf425a6282d34ed196461b0a (Navigata1/kaydence), same command:
+  Kaydence.app/Contents/MacOS/: kaydence 11,049,232 B · kaydence-ctl 319,792 B (exactly the expected two)
+  kaydence-ctl record status → "the record control command is only available on Linux", exit 69, no crash.
+  (First macOS compile of the #56+#57 merge; built for T6/T7 in Part C.)
+#58 bce00f4 (for T3 only; it is based on main, so it still ships the stray vad-selftest — expected, not a #58 defect).
+
 Verdict T5: VERIFIED — #57 ships only kaydence + kaydence-ctl on macOS; main ships a stray vad-selftest.
 Follow-up (as the handoff notes): kaydence-ctl is inert on macOS/Windows; consider not shipping it there.
 
